@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Health & Fitness Planner</title>
+<style>
+* { box-sizing: border-box; margin:0; padding:0; }
+body { font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background:#f4f6f8; color:#333; }
+header { background:#4CAF50; color:white; text-align:center; padding:20px; font-size:1.8rem; font-weight:bold; }
+nav { display:flex; background:#e0e0e0; border-bottom:1px solid #ccc; flex-wrap:wrap; }
+nav button { flex:1; border:none; background:transparent; padding:15px 10px; cursor:pointer; font-size:1rem; transition:0.3s; }
+nav button.active, nav button:hover { background:#4CAF50; color:#fff; font-weight:bold; }
+.container { max-width:700px; margin:25px auto; background:white; padding:25px; border-radius:12px; box-shadow:0 4px 10px rgba(0,0,0,0.1); }
+input, select, button, textarea { width:100%; margin-top:12px; padding:12px; font-size:1rem; border-radius:6px; border:1px solid #ccc; }
+button.primary { background:#4CAF50; color:white; border:none; border-radius:6px; cursor:pointer; transition:0.3s; }
+button.primary:hover { background:#45a049; }
+textarea { height:150px; resize:none; background:#f9f9f9; }
+.hidden { display:none; }
+.plan-card { background:#fdfdfd; margin-bottom:15px; padding:15px; border-radius:8px; border-left:6px solid #4CAF50; box-shadow:0 2px 5px rgba(0,0,0,0.05); }
+.plan-card h4 { margin-bottom:8px; color:#333; font-size:1.1rem; }
+.plan-card p, .plan-card ul { font-size:0.95rem; color:#555; }
+.history-item { border-bottom:1px solid #eee; padding:10px 0; font-size:0.95rem; }
+.progress-list label { display:block; margin-bottom:8px; font-size:0.95rem; }
+.pending { color: red; }
+.completed { color: green; font-weight: bold; }
+.task-box { margin-bottom: 10px; }
+iframe { margin-top:5px; }
+@media (max-width:500px){ nav button{ font-size:0.9rem; padding:12px 5px; } iframe{ width:100%; height:150px; } }
+</style>
+</head>
+<body>
+
+<header>AI Health & Fitness Planner</header>
+
+<nav>
+  <button class="active" onclick="switchTab('loginTab', this)">Login</button>
+  <button onclick="switchTab('planTab', this)">Planner</button>
+  <button onclick="switchTab('historyTab', this)">History</button>
+  <button onclick="switchTab('progressTab', this)">Progress</button>
+</nav>
+
+<!-- LOGIN / SIGNUP -->
+<div id="loginTab" class="container">
+  <h3>Login / Signup</h3>
+  <input type="text" id="name" placeholder="Name (for signup)">
+  <input type="email" id="email" placeholder="Email">
+  <input type="password" id="password" placeholder="Password">
+  <input type="number" id="weight" placeholder="Weight (kg)">
+  <input type="number" id="height" placeholder="Height (cm)">
+  <input type="text" id="goal" placeholder="Goal (e.g., Lose Weight, Gain Muscle)">
+  <button class="primary" onclick="signup()">Signup</button>
+  <button class="primary" onclick="login()">Login</button>
+  <p id="authStatus" style="margin-top:12px;color:#4CAF50;font-weight:bold;"></p>
+</div>
+
+<!-- PLAN GENERATION -->
+<div id="planTab" class="container hidden">
+  <h3>Generate Personalized Plan</h3>
+  <input type="text" id="goalPlan" placeholder="Goal (e.g., Lose Weight, Gain Muscle)">
+  <select id="fitness_level">
+    <option>Beginner</option>
+    <option>Intermediate</option>
+    <option>Advanced</option>
+  </select>
+  <input type="number" id="workout_days" placeholder="Workout Days (e.g., 3)">
+  <button class="primary" onclick="generatePlan()">Generate Plan</button>
+  <div id="planDisplay" style="margin-top:15px;"></div>
+</div>
+
+<!-- HISTORY -->
+<div id="historyTab" class="container hidden">
+  <h3>Your Past Plans</h3>
+  <div id="historyList"></div>
+</div>
+
+<!-- PROGRESS -->
+<div id="progressTab" class="container hidden">
+  <h3>Workout Progress</h3>
+  <div id="progressList"></div>
+  <p id="progressStatus" style="margin-top:12px;color:#4CAF50;font-weight:bold;"></p>
+</div>
+
+<script>
+let userId = null;
+let currentPlan = null;
+
+function switchTab(tabId, btn){
+    document.querySelectorAll('nav button').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('.container').forEach(c=>c.classList.add('hidden'));
+    document.getElementById(tabId).classList.remove('hidden');
+    if(tabId==='historyTab') loadHistory();
+    if(tabId==='progressTab') loadProgress();
+}
+
+async function signup(){
+    const res = await fetch('/signup',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({
+            name: document.getElementById('name').value,
+            email: document.getElementById('email').value,
+            password: document.getElementById('password').value,
+            weight: parseFloat(document.getElementById('weight').value),
+            height: parseFloat(document.getElementById('height').value),
+            goal: document.getElementById('goal').value
+        })
+    });
+    const data = await res.json();
+    document.getElementById('authStatus').innerText = data.message;
+}
+
+async function login(){
+    const res = await fetch('/login',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({
+            email:document.getElementById('email').value,
+            password:document.getElementById('password').value
+        })
+    });
+    const data = await res.json();
+    if(data.status==='success'){
+        userId=data.user_id;
+        currentPlan=data.plan;
+        document.getElementById('authStatus').innerText="Logged in successfully!";
+        displayPlan(currentPlan);
+        switchTab('planTab',document.querySelectorAll('nav button')[1]);
+    } else {
+        document.getElementById('authStatus').innerText=data.message;
+    }
+}
+
+async function generatePlan(){
+    if(!userId){ alert("Login first!"); return; }
+    const display=document.getElementById('planDisplay'); 
+    display.innerHTML="Generating plan...";
+    const res = await fetch('/generate-plan',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({
+            user_id:userId,
+            goal:document.getElementById('goalPlan').value
+        })
+    });
+    const data = await res.json();
+    displayPlan(data.plan);
+    currentPlan=data.plan;
+}
+
+function displayPlan(plan){
+    const display=document.getElementById('planDisplay');
+    display.innerHTML='';
+    display.innerHTML+=`<div class="plan-card"><h4>BMI & Calories</h4><p>BMI: ${plan.bmi} | Suggested Calories: ${plan.calories}</p></div>`;
+    
+    for(const [day, dayPlan] of Object.entries(plan.workout_plan)){
+        let html=`<div class="plan-card"><h4>${day}</h4><ul>`;
+        dayPlan.exercises.forEach((ex,i)=>{
+            html+=`<li><b>${ex}</b> - ${dayPlan.target_muscles[i]} - ${dayPlan.reps_sets[i]}
+            <br><iframe width="300" height="169" src="${dayPlan.video_links[i]}" title="Exercise Video" frameborder="0" allowfullscreen></iframe>
+            </li>`;
+        });
+        html+='</ul></div>';
+        display.innerHTML+=html;
+    }
+
+    let mealHtml=`<div class="plan-card"><h4>Meals</h4><ul>`;
+    for(const [meal,val] of Object.entries(plan.meal_plan)){ mealHtml+=`<li><b>${meal}</b>: ${val}</li>`; }
+    mealHtml+='</ul></div>'; display.innerHTML+=mealHtml;
+
+    display.innerHTML+=`<div class="plan-card"><h4>Motivation</h4><p>${plan.motivation}</p></div>`;
+    display.innerHTML+=`<div class="plan-card"><h4>Body Type Focus</h4><p>${plan.body_type_focus}</p></div>`;
+}
+
+// ---------------- HISTORY ----------------
+async function loadHistory(){
+    if(!userId) return;
+    const res = await fetch(`/history/${userId}`);
+    const data = await res.json();
+    const list = document.getElementById('historyList');
+    list.innerHTML = '';
+    data.history.forEach(h=>{
+        const div=document.createElement('div'); div.className='history-item';
+        let html=`<b>${h.created_at}</b>`;
+        for(const [day, exercises] of Object.entries(h.plan.workout_plan)){
+            html+=`<h4>${day}</h4><ul>`;
+            exercises.forEach(ex=>{
+                html+=`<li>${ex.name} - ${ex.target_muscle} - ${ex.reps_sets} - <span style="color:${ex.status==='completed'?'green':'red'}">${ex.status}</span>
+                <br><iframe width="300" height="169" src="${ex.video}" frameborder="0" allowfullscreen></iframe></li>`;
+            });
+            html+='</ul>';
+        }
+        html+=`<h4>Meals</h4><ul>`;
+        for(const [meal,val] of Object.entries(h.plan.meal_plan)){ html+=`<li><b>${meal}</b>: ${val}</li>`; }
+        html+='</ul>';
+        html+=`<p><b>Motivation:</b> ${h.plan.motivation}</p>`;
+        html+=`<p><b>Body Type Focus:</b> ${h.plan.body_type_focus}</p>`;
+        div.innerHTML=html;
+        list.appendChild(div);
+    });
+}
+
+// ---------------- PROGRESS ----------------
+async function loadProgress(){
+    if(!userId) return;
+    const res = await fetch(`/history/${userId}`);
+    const data = await res.json();
+    const container = document.getElementById('progressList');
+    container.innerHTML='';
+    data.history.forEach(h=>{
+        for(const [day, exercises] of Object.entries(h.plan.workout_plan)){
+            exercises.forEach(ex=>{
+                const div=document.createElement('div'); div.className='task-box';
+                div.innerHTML=`<label><input type="checkbox" data-day="${day}" data-exercise="${ex.name}" ${ex.status==='completed'?'checked':''}> ${ex.name}</label><span class="${ex.status}"> ${ex.status}</span>`;
+                container.appendChild(div);
+            });
+        }
+    });
+    document.querySelectorAll('.task-box input[type=checkbox]').forEach(box=>{
+        box.addEventListener('change', async function(){
+            const newStatus=this.checked?'completed':'pending';
+            const payload={user_id:userId, day:this.dataset.day, exercise:this.dataset.exercise, status:newStatus};
+            await fetch('/update_progress',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+            this.nextElementSibling.textContent=' '+newStatus;
+            this.nextElementSibling.className=newStatus;
+        });
+    });
+}
+</script>
+
+</body>
+</html>
